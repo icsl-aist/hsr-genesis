@@ -2777,6 +2777,8 @@ def _select_closest_solution_kernel(
 ):
     min_distance = 1e18
     min_index = -1
+    # Keep the minimum distance and its candidate index in sync.
+    ti.loop_config(serialize=True)
     for i in range(response_count):
         distance = 0.0
         for j in range(joint_count):

@@ -139,8 +139,10 @@ class TestHSRIKIntegration:
         )
 
     @pytest.mark.parametrize("batched", [False, True])
-    def test_ik_recovers_a_seed_that_already_reaches_the_target(self, batched):
+    @pytest.mark.parametrize("use_base_yaw_ik", [False, True], ids=["optimizer", "base-yaw"])
+    def test_ik_recovers_a_seed_that_already_reaches_the_target(self, batched, use_base_yaw_ik, monkeypatch):
         hsr = _ensure_hsr()
+        monkeypatch.setattr(hsr, "_hsr_use_base_yaw_ik", use_base_yaw_ik)
         end_effector = hsr.get_link("hand_palm_link")
         arm_qs = [
             hsr.get_joint(name).qs_idx_local[0]
