@@ -24,6 +24,7 @@ All notable changes to this package will be documented in this file.
 
 ### Fixed
 - Robot-mounted camera feeds refresh at their configured rates during simulation and video recording.
+- HSR inverse kinematics now uses the arm joint values supplied in `init_qpos` as its initial pose. The IK tutorial sets those values by joint name without changing the base pose.
 
 ## [0.1.0] - 2026-02-24
 

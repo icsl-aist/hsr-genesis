@@ -133,12 +133,15 @@ def main() -> None:
     arm_dofs_idx_local = _arm_dofs_idx_local(hsr)
     print(f"Default IK solution: {_qpos_to_arm_dofs(hsr, qpos_default, arm_dofs_idx_local)}")
 
-    current_qpos = hsr.get_qpos().clone()
-
     # --- Solve the same target with a custom init_qpos ---
-    # Start with the arm_flex_joint retracted to get a different arm pose.
-    init_qpos = current_qpos.clone()
-    init_qpos[..., 3:6] = torch.tensor([0.5, 0.3, -0.3], device=gs.device, dtype=gs.tc_float)
+    # Seed a bent arm with the wrist flipped, keeping the current base pose.
+    init_qpos = hsr.get_qpos().clone()
+    for name, angle in (
+        ("arm_flex_joint", -2.0),
+        ("arm_roll_joint", math.pi),
+        ("wrist_flex_joint", 1.17),
+    ):
+        init_qpos[..., hsr.get_joint(name).qs_idx_local[0]] = angle
 
     qpos_custom = hsr.inverse_kinematics(
         link=end_effector,

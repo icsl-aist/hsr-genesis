@@ -138,43 +138,45 @@ class TestHSRIKIntegration:
             f"Offset point {offset_world.tolist()} should match target {target_pos.tolist()}"
         )
 
-    def test_ik_with_init_qpos_produces_valid_solution(self):
+    @pytest.mark.parametrize("batched", [False, True])
+    @pytest.mark.parametrize("use_base_yaw_ik", [False, True], ids=["optimizer", "base-yaw"])
+    def test_ik_recovers_a_seed_that_already_reaches_the_target(self, batched, use_base_yaw_ik, monkeypatch):
         hsr = _ensure_hsr()
-        # Clear any offset from previous tests so we test init_qpos in isolation
-        hsr.end_effector_offset = None
+        monkeypatch.setattr(hsr, "_hsr_use_base_yaw_ik", use_base_yaw_ik)
         end_effector = hsr.get_link("hand_palm_link")
+        arm_qs = [
+            hsr.get_joint(name).qs_idx_local[0]
+            for name in ("arm_lift_joint", "arm_flex_joint", "arm_roll_joint", "wrist_flex_joint", "wrist_roll_joint")
+        ]
+        seed = hsr.get_qpos().clone()
+        seed[arm_qs] = seed.new_tensor([0.30, -1.2, 0.4, -0.5, 0.6])
+        if batched:
+            other_seed = seed.clone()
+            other_seed[arm_qs] = seed.new_tensor([0.38, -1.6, -0.3, -0.2, -0.7])
+            seed = torch.stack((seed, other_seed))
 
-        target_pos = torch.tensor([0.45, 0.0, 0.06], dtype=gs.tc_float, device=gs.device)
-        target_quat = torch.tensor([0.0, 1.0, 0.0, 0.0], dtype=gs.tc_float, device=gs.device)
-
-        # Create a custom init_qpos with a retracted arm configuration
-        arm_dofs = hsr._ensure_arm_qs_idx()
-        init_qpos = hsr.get_qpos().clone()
-        for idx in arm_dofs:
-            init_qpos[idx] = 0.0
-
+        targets = [
+            hsr.forward_kinematics(row, links_idx_local=[end_effector.idx_local])
+            for row in (seed if batched else seed.unsqueeze(0))
+        ]
+        pos, quat = map(torch.cat, zip(*targets))
+        original_seed = seed.clone()
         qpos = hsr.inverse_kinematics(
             link=end_effector,
-            pos=target_pos,
-            quat=target_quat,
-            init_qpos=init_qpos,
-            max_samples=50,
-            max_solver_iters=30,
-            respect_joint_limit=False,
+            pos=pos,
+            quat=quat,
+            local_point=(0.0, 0.0, 0.0),
+            init_qpos=seed,
         )
 
-        assert qpos is not None
-        assert not torch.isnan(qpos).any()
-
-        # Verify the solution FK's back to the target
-        end_link = hsr.get_link("hand_palm_link")
-        fk_pos, fk_quat = hsr.forward_kinematics(
-            qpos, links_idx_local=[end_link.idx_local]
-        )
-
-        assert torch.allclose(fk_pos[0], target_pos, atol=1e-2), (
-            f"FK position {fk_pos[0].tolist()} should match target {target_pos.tolist()}"
-        )
+        torch.testing.assert_close(seed, original_seed, rtol=0, atol=0)
+        torch.testing.assert_close(qpos[..., arm_qs], original_seed[..., arm_qs], rtol=0, atol=5e-3)
+        solved = [
+            hsr.forward_kinematics(row, links_idx_local=[end_effector.idx_local])
+            for row in (qpos if batched else qpos.unsqueeze(0))
+        ]
+        solved_pos, _ = map(torch.cat, zip(*solved))
+        torch.testing.assert_close(solved_pos, pos, rtol=0, atol=5e-3)
 
     def test_init_qpos_base_state_affects_ik_solution(self):
         hsr = _ensure_hsr()

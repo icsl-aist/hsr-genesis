@@ -2117,6 +2117,7 @@ class HSRRigidEntity(RigidEntity):
         return_error=False,
         envs_idx=None,
     ):
+        """Solve HSR IK using a full entity qpos from ``get_qpos()`` as the optional seed."""
         if pos is None and quat is None:
             gs.raise_exception("Either pos or quat must be provided for IK.")
 
@@ -2174,7 +2175,7 @@ class HSRRigidEntity(RigidEntity):
             inv_offset = torch.linalg.inv(offset)
             targets = targets @ inv_offset
 
-        if init_qpos is not None:
+        if ik_init_arr is not None:
             # ik_init_arr already prepared above; now ensure batch size matches
             if ik_init_arr.shape[0] != n_envs:
                 if ik_init_arr.shape[0] == 1:
@@ -2184,15 +2185,15 @@ class HSRRigidEntity(RigidEntity):
                         f"init_qpos batch size {ik_init_arr.shape[0]} does not match "
                         f"env count {n_envs}."
                     )
-            ik_init = ik_init_arr
-            # Extract base state from init_qpos if it contains base joint values
+            # The solver takes arm angles in JOINT_ORDER, not Genesis qpos order.
+            init_arm_angles = ik_init_arr[:, qs_idx_local]
             base_qs_idx_local = self._ensure_base_qs_idx()
-            if base_qs_idx_local and len(base_qs_idx_local) >= 7 and ik_init.shape[1] > max(base_qs_idx_local):
-                init_base_o2b = self._qpos_to_base_origin_to_base(ik_init)
+            if base_qs_idx_local and len(base_qs_idx_local) >= 7 and ik_init_arr.shape[1] > max(base_qs_idx_local):
+                init_base_o2b = self._qpos_to_base_origin_to_base(ik_init_arr)
             else:
                 init_base_o2b = None
         else:
-            ik_init = None
+            init_arm_angles = None
             init_base_o2b = None
 
         if envs_idx is None:
@@ -2204,9 +2205,9 @@ class HSRRigidEntity(RigidEntity):
             requests = [
                 self._build_request(target_origin_to_end=targets[i], envs_idx=e) for i, e in enumerate(envs_idx)
             ]
-            if ik_init is not None:
+            if init_arm_angles is not None:
                 for i in range(len(requests)):
-                    requests[i].initial_angle.position = ik_init[i]
+                    requests[i].initial_angle.position = init_arm_angles[i]
                     if init_base_o2b is not None:
                         o2b_val = init_base_o2b
                         if o2b_val.ndim == 3 and o2b_val.shape[0] == 1:
@@ -2290,7 +2291,11 @@ class HSRRigidEntity(RigidEntity):
                 origin_to_base = init_base_o2b
             else:
                 origin_to_base = self._current_base_origin_to_base_batch(envs_idx=envs_idx)
-            init_angles = ik_init if ik_init is not None else self._current_arm_joint_state_batch(envs_idx=envs_idx)
+            init_angles = (
+                init_arm_angles
+                if init_arm_angles is not None
+                else self._current_arm_joint_state_batch(envs_idx=envs_idx)
+            )
             if use_base_yaw:
                 results, sol, o2b, o2e = self._hsr_ik.solve_base_yaw_ik_batch_tensors(
                     ref_origin_to_end=targets,
