@@ -46,7 +46,7 @@ physics:
       enabled: true
       kp_scale: [0.6, 1.4]
       kv_scale: [0.6, 1.4]
-      force_limit_scale: [0.4, 1.4]
+      force_limit_scale: [0.2, 1.4]
     gripper_springs:
       enabled: true
       kp_scale: [0.7, 1.3]

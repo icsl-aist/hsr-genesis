@@ -162,6 +162,8 @@ class PhysicsRandomizer:
         # Ensure HSR's expected caster/floor (0.01) and drive-wheel/finger (1.0) base frictions
         # are applied before snapshotting nominals; both helpers are idempotent.
         if hsr is not None:
+            if config.grasp_robot.enabled and callable(getattr(hsr, "_hsr_apply_default_gains", None)):
+                hsr._hsr_apply_default_gains()
             if config.mobile_base.enabled and callable(getattr(hsr, "_hsr_apply_passive_wheel_friction", None)):
                 hsr._hsr_apply_passive_wheel_friction()
             if (config.mobile_base.enabled or config.grasp_robot.enabled) and callable(

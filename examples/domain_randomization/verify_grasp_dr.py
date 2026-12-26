@@ -37,7 +37,7 @@ MODELS_DIR = REPO_ROOT / "data" / "tmc_wrs_gazebo" / "tmc_wrs_gazebo_worlds" / "
 PRE_GRASP_HEIGHT = 0.15
 GRASP_OFFSET_Z = 0.02
 LIFT_HEIGHT = 0.30
-GRIPPER_EFFORT = 3.0
+GRIPPER_EFFORT = 8.0
 LIFT_THRESHOLD = 0.05
 HAND_QUAT = np.array([0.0, 1.0, 0.0, 0.0], dtype=np.float32)
 
@@ -65,7 +65,7 @@ def _link_idx(entity, name: str) -> int:
     return int(entity.get_link(name).idx_local)
 
 
-def _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, ee_link, envs_all, n_envs, dt):
+def _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, spring_dofs, ee_link, envs_all, n_envs, dt):
     from hsr_genesis.analytic_ik import JOINT_ORDER
     from hsr_genesis.base_controller import Trajectory
     from hsr_genesis.grasp_planning import quat_rotate_batch
@@ -126,10 +126,20 @@ def _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, ee_link, en
         active_mask=active,
         envs_idx=envs_all,
     )
+    grasp_status = None
     for _ in range(180):
-        gripper.step_apply_force(dt, envs_idx=envs_all)
+        grasp_status = gripper.step_apply_force(dt, envs_idx=envs_all)
         hsr.step_whole_body_trajectory_batched(dt, envs_idx=envs_all)
         scene.step()
+
+    motor_ctrl_force = hsr.get_dofs_control_force(dofs_idx_local=[motor_dof], envs_idx=envs_all)[:, 0].clone()
+    spring_pos = hsr.get_dofs_position(dofs_idx_local=spring_dofs, envs_idx=envs_all).clone()
+    spring_ctrl_force = hsr.get_dofs_control_force(dofs_idx_local=spring_dofs, envs_idx=envs_all).clone()
+    measured_force = (
+        grasp_status["measured_force"].clone()
+        if grasp_status and "measured_force" in grasp_status
+        else torch.zeros(n_envs, device=gs.device, dtype=gs.tc_float)
+    )
 
     arm_lift_before = hsr.get_dofs_position(dofs_idx_local=[arm_dofs[0]], envs_idx=envs_all)[:, 0].clone()
     lift = obj_pos.clone()
@@ -152,6 +162,10 @@ def _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, ee_link, en
         "dz_m": dz.detach().cpu().tolist(),
         "lifted": (dz > LIFT_THRESHOLD).detach().cpu().tolist(),
         "arm_lift_delta_m": (arm_lift_after - arm_lift_before).detach().cpu().tolist(),
+        "motor_ctrl_force_nm": motor_ctrl_force.detach().cpu().tolist(),
+        "spring_pos_rad": spring_pos.detach().cpu().tolist(),
+        "spring_ctrl_force_nm": spring_ctrl_force.detach().cpu().tolist(),
+        "measured_force_n": measured_force.detach().cpu().tolist(),
     }
 
 
@@ -211,6 +225,10 @@ def main() -> None:
     hsr.end_effector_offset = [0.0, 0.0, 0.09]
     arm_dofs = list(hsr._hsr_arm_dofs_idx_local)
     motor_dof = _dof_idx(hsr, "hand_motor_joint")
+    spring_dofs = [
+        _dof_idx(hsr, "hand_l_spring_proximal_joint"),
+        _dof_idx(hsr, "hand_r_spring_proximal_joint"),
+    ]
     finger_links = [_link_idx(hsr, n) for n in HSR_FINGER_LINKS]
     obj_link_idx = int(obj.links[0].idx_local)
     gripper = hsr.get_gripper_batched()
@@ -240,7 +258,7 @@ def main() -> None:
         ("coupled_low_f(m=0.3,f=0.02/0.02)", 0.30, 0.02, 0.02, 1.0, 1.0),
         ("coupled_high_f(m=0.5,f=2.0/2.0)", 0.50, 2.0, 2.0, 1.0, 1.0),
         ("weak_arm_kp(m=1.0,kp=0.1x)", 1.00, 1.0, 1.0, 0.10, 1.0),
-        ("weak_gripper_flim(m=0.8,flim=0.02x)", 0.80, 1.0, 1.0, 1.0, 0.02),
+        ("weak_gripper_flim(m=0.8,flim=0.20x)", 0.80, 1.0, 1.0, 1.0, 0.20),
     ]
     rows = [ablation_defs[i % len(ablation_defs)] for i in range(n_envs)]
     obj.set_mass(torch.tensor([r[1] for r in rows], device=gs.device), envs_idx=envs_all)
@@ -259,7 +277,7 @@ def main() -> None:
         dofs_idx_local=[motor_dof],
         envs_idx=envs_all,
     )
-    ablation_run = _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, ee_link, envs_all, n_envs, dt)
+    ablation_run = _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, spring_dofs, ee_link, envs_all, n_envs, dt)
     ablation_table = [
         {
             "env": i,
@@ -274,6 +292,10 @@ def main() -> None:
             "dz_m": ablation_run["dz_m"][i],
             "lifted": bool(ablation_run["lifted"][i]),
             "arm_lift_delta_m": ablation_run["arm_lift_delta_m"][i],
+            "motor_ctrl_force_nm": ablation_run["motor_ctrl_force_nm"][i],
+            "spring_pos_rad": ablation_run["spring_pos_rad"][i],
+            "spring_ctrl_force_nm": ablation_run["spring_ctrl_force_nm"][i],
+            "measured_force_n": ablation_run["measured_force_n"][i],
         }
         for i in range(n_envs)
     ]
@@ -288,7 +310,7 @@ def main() -> None:
     dr_snap = dr.randomize(visual=False, physics=True)
     torch.cuda.synchronize()
     dr_latency_ms = (time.perf_counter() - t0) * 1000.0
-    rand_run = _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, ee_link, envs_all, n_envs, dt)
+    rand_run = _run_pick(scene, hsr, obj, solver, gripper, arm_dofs, motor_dof, spring_dofs, ee_link, envs_all, n_envs, dt)
 
     report = {
         "object": args.object,
@@ -314,10 +336,16 @@ def main() -> None:
 
     print("[grasp_dr] Ablation results:")
     for r in ablation_table:
+        s_pos = r["spring_pos_rad"]
+        s_cf = r["spring_ctrl_force_nm"]
         print(
             f"  env{r['env']} {r['label']:36s} err_pre={r['ee_err_pre_m']:.3f}m "
             f"err_lift={r['ee_err_lift_m']:.3f}m dz={r['dz_m']:+.4f}m "
-            f"lifted={r['lifted']!s:5s} arm_dl={r['arm_lift_delta_m']:+.4f}m"
+            f"lifted={r['lifted']!s:5s} arm_dl={r['arm_lift_delta_m']:+.4f}m "
+            f"m_cf={r['motor_ctrl_force_nm']:+.3f}Nm "
+            f"s_pos=({s_pos[0]:+.4f},{s_pos[1]:+.4f}) "
+            f"s_cf=({s_cf[0]:+.3f},{s_cf[1]:+.3f})Nm "
+            f"meas={r['measured_force_n']:.2f}N"
         )
     print(
         f"[grasp_dr] Randomized ({n_envs} envs): "
