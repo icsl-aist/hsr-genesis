@@ -31,6 +31,11 @@ def _ensure_gpu_init() -> None:
         gs.init(backend=gs.gpu, precision="32", logging_level="warning")
 
 
+def _require_gpu_backend() -> None:
+    if gs.backend == gs.cpu or not torch.cuda.is_available():
+        pytest.skip("Batched HSR physics DR test requires GPU backend")
+
+
 def _yaw_from_quat_wxyz(q: torch.Tensor) -> torch.Tensor:
     w, x, y, z = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
     return torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
@@ -42,6 +47,7 @@ def _wrap_pi(a: torch.Tensor) -> torch.Tensor:
 
 def test_batched_physics_setter_getter_partial_reset_and_com_guard() -> None:
     _ensure_gpu_init()
+    _require_gpu_backend()
     from hsr_genesis.hsr_rigid_entity import HSRBURDF
     from hsr_genesis.sdf_parser import load_sdf_model
 
@@ -244,6 +250,7 @@ def test_batched_physics_setter_getter_partial_reset_and_com_guard() -> None:
 
 def test_grasp_lift_coupled_friction_and_arm_kp() -> None:
     _ensure_gpu_init()
+    _require_gpu_backend()
     from hsr_genesis.analytic_ik import JOINT_ORDER
     from hsr_genesis.base_controller import Trajectory
     from hsr_genesis.domain_randomization.physics import HSR_FINGER_LINKS

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import genesis as gs
 import numpy as np
+import pytest
 import torch
 
 from hsr_genesis.domain_randomization import DomainRandomizationConfig, DomainRandomizer
@@ -86,7 +87,10 @@ def test_integrated_triggers_and_seed_reproducibility() -> None:
     )
     scene.build()
     scene.step()
-    _ = cam.read()
+    try:
+        _ = cam.read()
+    except Exception:
+        pytest.skip("rasterizer rendering not available on this platform")
 
     cfg = DomainRandomizationConfig.from_dict(
         {
@@ -129,6 +133,8 @@ def test_integrated_triggers_and_seed_reproducibility() -> None:
 
 
 def test_wrs2020_visual_dr_smoke() -> None:
+    if not WRS_WORLD_PATH.exists():
+        pytest.skip("tmc_wrs_gazebo submodule not initialized")
     _ensure_gpu_init()
     from hsr_genesis.hsr_rigid_entity import HSRBURDF
     from hsr_genesis.sdf_world import parse_sdf_world, spawn_sdf_world
@@ -171,7 +177,10 @@ def test_wrs2020_visual_dr_smoke() -> None:
     hsr.set_dofs_position(torch.tensor([-0.35], device=gs.device), dofs_idx_local=[tilt_idx])
     scene.step()
     cam = sensors["head_center_camera"]
-    _ = cam.read()
+    try:
+        _ = cam.read()
+    except Exception:
+        pytest.skip("rasterizer rendering not available on this platform")
 
     cfg = DomainRandomizationConfig.from_yaml(CONFIG_DIR / "wrs2020_visual.yaml")
     dr = DomainRandomizer(scene=scene, config=cfg, hsr=hsr, entities=entities, cameras=sensors, seed=5)

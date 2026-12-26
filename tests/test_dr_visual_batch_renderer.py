@@ -148,6 +148,15 @@ gs.destroy()
 
 
 def test_batch_renderer_visual_dr_per_env_and_partial_reset() -> None:
+    import torch
+
+    if not torch.cuda.is_available():
+        pytest.skip("BatchRenderer DR test requires a CUDA GPU")
+    try:
+        import gs_madrona  # noqa: F401
+    except ImportError:
+        pytest.skip("BatchRenderer DR test requires gs-madrona")
+
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     proc = subprocess.run(
         [sys.executable, "-c", _BATCH_DR_SCRIPT],
