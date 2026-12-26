@@ -37,6 +37,7 @@ git submodule update --init --recursive
 - `hsr_genesis.sensor_manager`: URDF-driven sensor attachment helpers for HSR.
 - `hsr_genesis.sdf_parser`: Gazebo SDF model → in-memory URDF converter (YCB objects from the `tmc_wrs_gazebo` submodule).
 - `hsr_genesis.sdf_world`: Gazebo SDF/xacro **world** importer — expands `wrs2020.world.xacro`, resolves `model://` URIs, and spawns the whole WRS2020 arena (furniture, bins, trays, ground plane) into a Genesis scene.
+- `hsr_genesis.domain_randomization`: YAML-configurable visual and physics domain randomization (`DomainRandomizer`, `Rasterizer` dynamic DR, `BatchRenderer` parallel DR with material/texture pools, seamless procedural + external CC0 textures, and batched GPU grasping/base physics DR).
 
 ## HSR Rigid Entity Options
 
@@ -184,6 +185,33 @@ If you see a viewer window, the example is running correctly.
 ### RRT path planning
 
 ![rrt_path_planning_hsr](https://github.com/icsl-aist/hsr-genesis/releases/download/gif-assets/rrt_path_planning_hsr.gif)
+
+## Domain Randomization
+
+`hsr_genesis.domain_randomization` provides configurable Sim-to-Real domain
+randomization across both camera rendering backends (`rasterizer` and
+`batch_renderer` with `use_rasterizer=True`) and batched GPU physics
+(`RigidOptions(batch_links_info=True, batch_dofs_info=True, batch_joints_info=True)`):
+
+- **Visual DR**: directional/point light pose, color, and intensity; ambient light and background color (`rasterizer`); PBR roughness/metallic (`rasterizer`); seamless procedural textures (9 BSD-3-Clause patterns) and optional external CC0 texture directories; per-env `geom_mat_ids` pool switching (`batch_renderer`).
+- **Physics DR**: grasp object mass/COM (`align=False` for single-link URDFs)/friction (with `couple_gripper_friction` to handle Genesis `max(fric_a, fric_b)` blending)/initial pose jitter; HSR arm/gripper/wheel/steer PD gains, damping, frictionloss, armature, and force limits; wheel/floor friction and base payload mass/COM.
+- **Presets**: `configs/domain_randomization/{default,visual_only,grasp_physics,base_physics,wrs2020_visual}.yaml`.
+
+Run the verification examples:
+
+```bash
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/generate_visual_dataset.py --backend rasterizer --n-samples 6
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/generate_visual_dataset.py --backend batch_renderer --n-envs 4 --n-samples 2
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/generate_visual_dataset.py --backend rasterizer --wrs2020 --config configs/domain_randomization/wrs2020_visual.yaml --n-samples 4
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/verify_grasp_dr.py --n-envs 8
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/verify_base_dr.py --n-envs 8
+PYTHONPATH=src .venv/bin/python examples/domain_randomization/integrated_dr_demo.py --no-viewer --episodes 2
+```
+
+See [docs/domain_randomization.md](docs/domain_randomization.md) and
+[docs/domain_randomization_params.md](docs/domain_randomization_params.md) for
+full setup instructions, parameter ranges, backend limitations, and third-party
+license notes (in Japanese).
 
 ## Camera backends
 

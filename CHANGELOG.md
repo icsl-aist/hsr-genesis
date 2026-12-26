@@ -5,6 +5,14 @@ All notable changes to this package will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `hsr_genesis.domain_randomization`: YAML-configurable visual and physics domain randomization subsystem for Sim-to-Real research.
+  - `config.py`: `DomainRandomizationConfig`, `RangeSpec` (`uniform`, `log_uniform`, `normal`, `choice`, `constant`), and `TriggerConfig` (`on_reset`, `every_n_steps`, `manual`, probability).
+  - `textures.py`: seamless pure-NumPy procedural texture generators (9 BSD-3-Clause patterns) and external CC0 directory loader.
+  - `visual_rasterizer.py`: dynamic runtime lighting, background, PBR material, and texture DR with automatic seamless box UV injection for UV-less primitives.
+  - `visual_batch_renderer.py`: `MadronaBatchRenderer` (`use_rasterizer=True`) pre-build material/texture pool injection, box UV patching, per-env lighting, and runtime `madrona.init(...)` re-randomization.
+  - `physics.py`: batched GPU/CPU physics DR for grasp objects, HSR arm/gripper/spring joints, wheel/floor friction, payload mass/COM, and mobile base drive/steer joints.
+  - `manager.py`: unified `DomainRandomizer` facade and lazy top-level exports in `hsr_genesis`.
+  - Presets in `configs/domain_randomization/`, verification examples in `examples/domain_randomization/`, unit/integration tests in `tests/test_dr_*.py`, and Japanese OSS documentation in `docs/domain_randomization.md` and `docs/domain_randomization_params.md`.
 - `hsr_genesis.sdf_world`: import Gazebo SDF worlds (incl. `.world.xacro`) into Genesis.
   - `parse_sdf_world`: xacro expansion, `model://` URI resolution, world poses/static flags, gravity and physics step size.
   - `spawn_sdf_world`: spawns every `<include>`d model into a `gs.Scene` (before `build()`); SDF `<plane>` models (e.g. `wrc_ground_plane`) become `gs.morphs.Plane`, with the model's SDF `<material>` (wood texture) applied as the plane surface.
