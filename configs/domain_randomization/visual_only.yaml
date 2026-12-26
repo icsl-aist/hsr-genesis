@@ -1,0 +1,90 @@
+# Visual-only domain randomization preset (camera images & lighting).
+seed: 0
+
+visual:
+  enabled: true
+  backend: auto
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  lighting:
+    enabled: true
+    directional:
+      enabled: true
+      azimuth_deg: [0.0, 360.0]
+      elevation_deg: [20.0, 85.0]
+      intensity: [0.8, 5.5]
+      color_rgb:
+        - [0.55, 1.0]
+        - [0.55, 1.0]
+        - [0.55, 1.0]
+    point:
+      enabled: true
+      pos_x: [0.1, 1.5]
+      pos_y: [-1.0, 1.0]
+      pos_z: [0.6, 1.9]
+      intensity: [0.0, 3.0]
+      color_rgb:
+        - [0.3, 1.0]
+        - [0.3, 1.0]
+        - [0.3, 1.0]
+    ambient_rgb:
+      - [0.05, 0.45]
+      - [0.05, 0.45]
+      - [0.05, 0.45]
+    background_rgb:
+      - [0.02, 0.95]
+      - [0.02, 0.95]
+      - [0.02, 0.95]
+  textures:
+    resolution: 256
+    procedural_patterns:
+      - checkerboard
+      - wood
+      - stripes
+      - tile
+      - marble
+      - noise
+      - fabric
+      - brushed_metal
+      - concrete
+    variants_per_pattern: 2
+    external_dirs: []
+    solid_color_pool_size: 16
+  objects:
+    - target: target_object
+      enabled: true
+      roughness: [0.1, 0.95]
+      metallic: [0.0, 0.9]
+      texture_probability: 0.65
+      uv_scale: 4.0
+    - target: "distractor*"
+      enabled: true
+      roughness: [0.1, 0.95]
+      metallic: [0.0, 0.9]
+      texture_probability: 0.75
+      uv_scale: 4.0
+  environment:
+    - target: floor
+      enabled: true
+      roughness: [0.15, 0.95]
+      metallic: [0.0, 0.4]
+      texture_probability: 1.0
+      uv_scale: 0.5
+    - target: "*wall*"
+      enabled: true
+      roughness: [0.35, 0.95]
+      metallic: [0.0, 0.25]
+      texture_probability: 1.0
+      uv_scale: 0.6
+    - target: table
+      enabled: true
+      roughness: [0.2, 0.9]
+      metallic: [0.0, 0.6]
+      texture_probability: 0.85
+      uv_scale: 1.5
+
+physics:
+  enabled: false

@@ -1,0 +1,119 @@
+# Visual DR preset targeting WRS2020 Gazebo arena entities (spawn_sdf_world).
+seed: 0
+
+visual:
+  enabled: true
+  backend: auto
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  lighting:
+    enabled: true
+    directional:
+      enabled: true
+      azimuth_deg: [0.0, 360.0]
+      elevation_deg: [25.0, 85.0]
+      intensity: [1.0, 5.0]
+      color_rgb:
+        - [0.65, 1.0]
+        - [0.65, 1.0]
+        - [0.65, 1.0]
+    point:
+      enabled: true
+      pos_x: [-2.5, 2.5]
+      pos_y: [-2.0, 2.0]
+      pos_z: [1.2, 2.8]
+      intensity: [0.0, 3.0]
+      color_rgb:
+        - [0.45, 1.0]
+        - [0.45, 1.0]
+        - [0.45, 1.0]
+    ambient_rgb:
+      - [0.08, 0.42]
+      - [0.08, 0.42]
+      - [0.08, 0.42]
+    background_rgb:
+      - [0.05, 0.85]
+      - [0.05, 0.85]
+      - [0.05, 0.85]
+  textures:
+    resolution: 256
+    procedural_patterns:
+      - checkerboard
+      - wood
+      - stripes
+      - tile
+      - marble
+      - noise
+      - fabric
+      - brushed_metal
+      - concrete
+    variants_per_pattern: 2
+    external_dirs: []
+    solid_color_pool_size: 16
+  objects:
+    - target: "wrc_container_*"
+      enabled: true
+      roughness: [0.2, 0.9]
+      metallic: [0.0, 0.4]
+      texture_probability: 0.5
+      uv_scale: 2.0
+    - target: "wrc_tray_*"
+      enabled: true
+      roughness: [0.2, 0.8]
+      metallic: [0.0, 0.5]
+      texture_probability: 0.4
+      uv_scale: 2.0
+    - target: "trofast_*"
+      enabled: true
+      roughness: [0.25, 0.9]
+      metallic: [0.0, 0.2]
+      texture_probability: 0.35
+      uv_scale: 1.5
+    - target: "wrc_bin_*"
+      enabled: true
+      roughness: [0.2, 0.85]
+      metallic: [0.0, 0.4]
+      texture_probability: 0.3
+      uv_scale: 1.5
+  environment:
+    - target: wrc_ground_plane
+      enabled: true
+      roughness: [0.2, 0.95]
+      metallic: [0.0, 0.3]
+      texture_probability: 0.95
+      texture_patterns: [wood, tile, concrete, marble, checkerboard]
+      uv_scale: 0.4
+    - target: wrc_frame
+      enabled: true
+      roughness: [0.4, 0.95]
+      metallic: [0.0, 0.25]
+      texture_probability: 0.8
+      texture_patterns: [concrete, tile, wood, marble, fabric, noise]
+      uv_scale: 0.5
+    - target: "*table*"
+      enabled: true
+      roughness: [0.2, 0.85]
+      metallic: [0.0, 0.5]
+      texture_probability: 0.8
+      texture_patterns: [wood, brushed_metal, tile, marble, concrete]
+      uv_scale: 1.2
+    - target: wrc_bookshelf
+      enabled: true
+      roughness: [0.25, 0.9]
+      metallic: [0.0, 0.3]
+      texture_probability: 0.75
+      texture_patterns: [wood, brushed_metal, concrete]
+      uv_scale: 1.0
+    - target: wrc_stair_like_drawer
+      enabled: true
+      roughness: [0.25, 0.9]
+      metallic: [0.0, 0.2]
+      texture_probability: 0.65
+      texture_patterns: [wood, tile, marble]
+      uv_scale: 1.0
+
+physics:
+  enabled: false

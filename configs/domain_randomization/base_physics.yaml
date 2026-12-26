@@ -1,0 +1,41 @@
+# Mobile base physics domain randomization preset (wheel/floor friction, payload, drive/steer DOFs).
+seed: 0
+
+visual:
+  enabled: false
+
+physics:
+  enabled: true
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  objects: []
+  grasp_robot:
+    enabled: false
+  mobile_base:
+    enabled: true
+    wheel_friction_ratio: [0.05, 1.8]
+    # Keep floor_friction_ratio near 1.0 unless simulating high caster drag (plane base friction is 0.01).
+    floor_friction_ratio: [0.5, 20.0]
+    payload_mass_kg: [0.0, 30.0]
+    base_com_offset_xyz:
+      - [-0.05, 0.05]
+      - [-0.05, 0.05]
+      - [0.0, 0.06]
+    drive_wheels:
+      enabled: true
+      kp_scale: [0.6, 1.4]
+      kv_scale: [0.25, 1.5]
+      damping: [0.0, 20.0]
+      frictionloss: [0.0, 20.0]
+      armature: [0.0, 0.1]
+      force_limit_scale: [0.15, 1.2]
+    steer_joint:
+      enabled: true
+      kp_scale: [0.5, 1.5]
+      kv_scale: [0.5, 1.5]
+      damping: [0.0, 5.0]
+      frictionloss: [0.0, 2.0]
+      force_limit_scale: [0.5, 1.2]

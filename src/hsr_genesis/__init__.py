@@ -44,6 +44,14 @@ __all__ = [
     "parse_artvip_joint_info",
     "parse_artvip_part_info",
     "parse_artvip_control_script",
+    # Domain randomization
+    "DomainRandomizer",
+    "DomainRandomizationConfig",
+    "VisualDRConfig",
+    "PhysicsDRConfig",
+    "TextureLibrary",
+    "prepare_batch_renderer",
+    "make_batch_vis_lights",
 ]
 
 __version__ = "0.1.0"
@@ -114,6 +122,18 @@ def __getattr__(name: str):
         from . import artvip_loader
 
         return getattr(artvip_loader, name)
+    if name in (
+        "DomainRandomizer",
+        "DomainRandomizationConfig",
+        "VisualDRConfig",
+        "PhysicsDRConfig",
+        "TextureLibrary",
+        "prepare_batch_renderer",
+        "make_batch_vis_lights",
+    ):
+        from . import domain_randomization
+
+        return getattr(domain_randomization, name)
     raise AttributeError(name)
 
 

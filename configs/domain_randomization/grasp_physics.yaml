@@ -1,0 +1,56 @@
+# Grasping physics domain randomization preset (object mass/COM/friction + arm/gripper).
+seed: 0
+
+visual:
+  enabled: false
+
+physics:
+  enabled: true
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  objects:
+    - target: target_object
+      enabled: true
+      mass:
+        distribution: log_uniform
+        low: 0.05
+        high: 1.5
+      com_offset_xyz:
+        - [-0.02, 0.02]
+        - [-0.02, 0.02]
+        - [-0.015, 0.015]
+      friction_ratio: [0.15, 2.5]
+      # Couple HSR finger friction to target object friction so low-friction tests are not
+      # masked by Genesis's max(friction_a, friction_b) contact blending rule.
+      couple_gripper_friction: true
+      strict_com: false
+      pos_jitter_xyz:
+        - [-0.02, 0.02]
+        - [-0.03, 0.03]
+        - [0.0, 0.0]
+      yaw_jitter_rad: [-0.4, 0.4]
+  grasp_robot:
+    enabled: true
+    arm_joints:
+      enabled: true
+      kp_scale: [0.5, 1.5]
+      kv_scale: [0.5, 1.5]
+      damping: [0.0, 2.0]
+      frictionloss: [0.0, 1.0]
+      armature: [0.0, 0.05]
+      force_limit_scale: [0.6, 1.3]
+    gripper_motor:
+      enabled: true
+      kp_scale: [0.6, 1.4]
+      kv_scale: [0.6, 1.4]
+      force_limit_scale: [0.4, 1.4]
+    gripper_springs:
+      enabled: true
+      kp_scale: [0.7, 1.3]
+      kv_scale: [0.7, 1.3]
+      force_limit_scale: [0.7, 1.3]
+  mobile_base:
+    enabled: false
