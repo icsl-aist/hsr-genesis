@@ -1,0 +1,165 @@
+# Default integrated domain randomization configuration (visual + grasping + mobile base).
+seed: 0
+
+visual:
+  enabled: true
+  backend: auto
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  lighting:
+    enabled: true
+    directional:
+      enabled: true
+      azimuth_deg: [0.0, 360.0]
+      elevation_deg: [25.0, 85.0]
+      intensity: [1.0, 5.0]
+      color_rgb:
+        - [0.70, 1.0]
+        - [0.70, 1.0]
+        - [0.70, 1.0]
+    point:
+      enabled: true
+      pos_x: [0.2, 1.4]
+      pos_y: [-1.0, 1.0]
+      pos_z: [0.7, 1.8]
+      intensity: [0.0, 2.5]
+      color_rgb:
+        - [0.45, 1.0]
+        - [0.45, 1.0]
+        - [0.45, 1.0]
+    ambient_rgb:
+      - [0.06, 0.38]
+      - [0.06, 0.38]
+      - [0.06, 0.38]
+    background_rgb:
+      - [0.04, 0.90]
+      - [0.04, 0.90]
+      - [0.04, 0.90]
+  textures:
+    resolution: 256
+    procedural_patterns:
+      - checkerboard
+      - wood
+      - stripes
+      - tile
+      - marble
+      - noise
+      - fabric
+      - brushed_metal
+      - concrete
+    variants_per_pattern: 2
+    external_dirs: []
+    solid_color_pool_size: 16
+  objects:
+    - target: target_object
+      enabled: true
+      color_rgb:
+        - [0.15, 1.0]
+        - [0.15, 1.0]
+        - [0.15, 1.0]
+      roughness: [0.15, 0.90]
+      metallic: [0.0, 0.70]
+      texture_probability: 0.5
+      texture_patterns: []
+      uv_scale: 4.0
+    - target: "distractor*"
+      enabled: true
+      color_rgb:
+        - [0.10, 1.0]
+        - [0.10, 1.0]
+        - [0.10, 1.0]
+      roughness: [0.10, 0.95]
+      metallic: [0.0, 0.90]
+      texture_probability: 0.6
+      texture_patterns: []
+      uv_scale: 4.0
+  environment:
+    - target: floor
+      enabled: true
+      roughness: [0.20, 0.95]
+      metallic: [0.0, 0.35]
+      texture_probability: 0.9
+      texture_patterns: [wood, tile, checkerboard, concrete, marble]
+      uv_scale: 0.5
+    - target: "*wall*"
+      enabled: true
+      roughness: [0.40, 0.95]
+      metallic: [0.0, 0.20]
+      texture_probability: 0.85
+      texture_patterns: [tile, stripes, marble, concrete, fabric, noise, checkerboard]
+      uv_scale: 0.6
+    - target: table
+      enabled: true
+      roughness: [0.20, 0.85]
+      metallic: [0.0, 0.50]
+      texture_probability: 0.7
+      texture_patterns: [wood, brushed_metal, tile, marble, concrete]
+      uv_scale: 1.5
+
+physics:
+  enabled: true
+  trigger:
+    mode: on_reset
+    interval_steps: 1
+    probability: 1.0
+    enabled: true
+  objects:
+    - target: target_object
+      enabled: true
+      mass:
+        distribution: log_uniform
+        low: 0.05
+        high: 1.2
+      com_offset_xyz:
+        - [-0.015, 0.015]
+        - [-0.015, 0.015]
+        - [-0.010, 0.010]
+      friction_ratio: [0.25, 2.0]
+      couple_gripper_friction: true
+      strict_com: false
+      pos_jitter_xyz:
+        - [-0.03, 0.03]
+        - [-0.04, 0.04]
+        - [0.0, 0.0]
+      yaw_jitter_rad: [-0.5, 0.5]
+  grasp_robot:
+    enabled: true
+    arm_joints:
+      enabled: true
+      kp_scale: [0.7, 1.3]
+      kv_scale: [0.7, 1.3]
+      damping: [0.0, 1.0]
+      frictionloss: [0.0, 0.5]
+      force_limit_scale: [0.8, 1.2]
+    gripper_motor:
+      enabled: true
+      kp_scale: [0.7, 1.3]
+      kv_scale: [0.7, 1.3]
+      force_limit_scale: [0.6, 1.3]
+    gripper_springs:
+      enabled: false
+  mobile_base:
+    enabled: true
+    wheel_friction_ratio: [0.3, 1.5]
+    floor_friction_ratio: [0.5, 2.0]
+    payload_mass_kg: [0.0, 15.0]
+    base_com_offset_xyz:
+      - [-0.03, 0.03]
+      - [-0.03, 0.03]
+      - [0.0, 0.04]
+    drive_wheels:
+      enabled: true
+      kp_scale: [0.8, 1.2]
+      kv_scale: [0.6, 1.4]
+      damping: [0.0, 5.0]
+      frictionloss: [0.0, 5.0]
+      force_limit_scale: [0.6, 1.2]
+    steer_joint:
+      enabled: true
+      kp_scale: [0.8, 1.2]
+      kv_scale: [0.7, 1.3]
+      damping: [0.0, 2.0]
+      frictionloss: [0.0, 1.0]
