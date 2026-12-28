@@ -719,7 +719,7 @@ class HrhGripperApplyForceCalculatorBatch:
         if xy is None or xy.numel() == 0:
             return spring_force
 
-        x = xy[:, 0]
+        x = xy[:, 0].contiguous()
         y = xy[:, 1]
         motor = hand_motor_pos.to(dtype=torch.float64, device=gs.device)
         spring_force64 = spring_force.to(dtype=torch.float64, device=gs.device)
