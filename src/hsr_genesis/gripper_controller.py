@@ -43,6 +43,10 @@ def _first_dof_index(dofs: int | Sequence[int]) -> int:
     return int(dofs)
 
 
+DEFAULT_HAND_SPRING_COEFF: float = 100.0  # N·m/rad, matches HSRRigidEntity._hsr_hand_spring_stiffness
+DEFAULT_HAND_ARM_LENGTH: float = 0.07     # m, URDF hand_l/r_mimic_distal_joint z-origin
+
+
 class ActionState(enum.IntEnum):
     """Simple state machine for the pseudo actions."""
 
@@ -89,11 +93,11 @@ class HSRBGripperApplyForceConfig:
     goal_tolerance: float = 0.1
     stall_velocity_threshold: float = 0.05
     stall_timeout: float = 2.0
-    force_control_pgain: float = 0.1
-    force_control_igain: float = 0.15
-    force_control_dgain: float = 0.4
-    force_ierr_max: float = 0.15
-    force_lpf_coeff: float = 0.8
+    force_control_pgain: float = 0.01
+    force_control_igain: float = 0.002
+    force_control_dgain: float = 0.0
+    force_ierr_max: float = 150.0
+    force_lpf_coeff: float = 0.3
     force_calib_data_path: Optional[str] = None
 
 
@@ -105,9 +109,15 @@ class HSRBGripperGraspConfig:
 class HrhGripperApplyForceCalculator:
     """Python port of ``HrhGripperApplyForceCalculator`` from ROS."""
 
-    def __init__(self, calibration_file_path: Optional[str] = None):
-        self.hand_spring_coeff = 1.0
-        self.arm_length = 1.0
+    def __init__(
+        self,
+        calibration_file_path: Optional[str] = None,
+        *,
+        hand_spring_coeff: float = DEFAULT_HAND_SPRING_COEFF,
+        arm_length: float = DEFAULT_HAND_ARM_LENGTH,
+    ):
+        self.hand_spring_coeff = float(hand_spring_coeff)
+        self.arm_length = float(arm_length)
         self.hand_left_force_calib_data: list[list[float]] | None = None
         self.hand_right_force_calib_data: list[list[float]] | None = None
         if calibration_file_path:
@@ -253,7 +263,31 @@ class HSRBGenesisGripperInterface:
     # ------------------------------------------------------------------
     # Actuation hooks
 
+    def command_spring_zero(self) -> None:
+        apply_hold = getattr(self.entity, "_hsr_apply_spring_hold", None)
+        if callable(apply_hold):
+            apply_hold(envs_idx=[self.envs_idx] if self.envs_idx is not None else None)
+            return
+        solver = getattr(self.entity, "_solver", None)
+        solver_n_envs = int(getattr(solver, "n_envs", 0) or 0)
+        dofs = [self.left_spring_idx, self.right_spring_idx]
+        if solver_n_envs == 0:
+            zeros = torch.zeros((2,), device=gs.device, dtype=gs.tc_float)
+            self.entity.control_dofs_position(zeros, dofs_idx_local=dofs)
+        elif self.envs_idx is not None:
+            zeros = torch.zeros((1, 2), device=gs.device, dtype=gs.tc_float)
+            self.entity.control_dofs_position(
+                zeros, dofs_idx_local=dofs, envs_idx=[self.envs_idx],
+            )
+        else:
+            zeros = torch.zeros((solver_n_envs, 2), device=gs.device, dtype=gs.tc_float)
+            self.entity.control_dofs_position(zeros, dofs_idx_local=dofs)
+
     def command_motor_position(self, position: float) -> None:
+        apply_gains = getattr(self.entity, "_hsr_apply_default_gains", None)
+        if callable(apply_gains):
+            apply_gains()
+        self.command_spring_zero()
         self._set_joint_position(self.motor_idx, position)
 
     def set_grasp_command(self, start_grasping: bool, effort: float) -> None:
@@ -358,12 +392,13 @@ class HSRBGripperApplyForceAction:
 
         error = self._current_force_lpf - ref_force
         self._force_ierr += error
-        self._force_ierr = max(-self.config.force_ierr_max, min(self.config.force_ierr_max, self._force_ierr))
+        upper_ierr = 0.0 if ref_force >= 0.0 else self.config.force_ierr_max
+        self._force_ierr = max(-self.config.force_ierr_max, min(upper_ierr, self._force_ierr))
 
         delta = (
             self.config.force_control_pgain * error
             + self.config.force_control_igain * self._force_ierr
-            + self.config.force_control_dgain * (self._current_force_lpf - current_force)
+            + self.config.force_control_dgain * (current_force - self._current_force_lpf)
         )
         return motor_pos + delta
 
@@ -450,9 +485,20 @@ class HSRBGripperController:
         grasp_config: Optional[HSRBGripperGraspConfig] = None,
         calculator: Optional[HrhGripperApplyForceCalculator] = None,
     ) -> None:
+        cfg = apply_force_config or HSRBGripperApplyForceConfig()
+        if calculator is None:
+            entity = getattr(hardware_interface, "entity", None)
+            spring_coeff = float(
+                getattr(entity, "_hsr_hand_spring_stiffness", DEFAULT_HAND_SPRING_COEFF)
+            )
+            calculator = HrhGripperApplyForceCalculator(
+                cfg.force_calib_data_path,
+                hand_spring_coeff=spring_coeff,
+                arm_length=DEFAULT_HAND_ARM_LENGTH,
+            )
         self.apply_force_action = HSRBGripperApplyForceAction(
             hardware_interface,
-            config=apply_force_config,
+            config=cfg,
             calculator=calculator,
         )
         self.grasp_action = HSRBGripperGraspAction(hardware_interface, config=grasp_config)
@@ -558,12 +604,39 @@ class HSRBGenesisGripperInterfaceBatch:
             dtype=gs.tc_float,
         )
 
+    def command_spring_zero(
+        self,
+        *,
+        envs_idx: torch.Tensor,
+    ) -> None:
+        apply_hold = getattr(self.entity, "_hsr_apply_spring_hold", None)
+        if callable(apply_hold):
+            apply_hold(envs_idx=envs_idx)
+            return
+        solver = getattr(self.entity, "_solver", None)
+        solver_n_envs = int(getattr(solver, "n_envs", 0) or 0)
+        dofs = [self.left_spring_idx, self.right_spring_idx]
+        if solver_n_envs == 0:
+            zeros = torch.zeros((2,), device=gs.device, dtype=gs.tc_float)
+            self.entity.control_dofs_position(zeros, dofs_idx_local=dofs)
+        else:
+            zeros = torch.zeros(
+                (int(envs_idx.numel()), 2), device=gs.device, dtype=gs.tc_float,
+            )
+            self.entity.control_dofs_position(
+                zeros, dofs_idx_local=dofs, envs_idx=envs_idx,
+            )
+
     def command_motor_position(
         self,
         position: torch.Tensor,
         *,
         envs_idx: torch.Tensor,
     ) -> None:
+        apply_gains = getattr(self.entity, "_hsr_apply_default_gains", None)
+        if callable(apply_gains):
+            apply_gains()
+        self.command_spring_zero(envs_idx=envs_idx)
         position = (
             to_torch(position)
             .reshape(-1)
@@ -580,9 +653,15 @@ class HSRBGenesisGripperInterfaceBatch:
 
 
 class HrhGripperApplyForceCalculatorBatch:
-    def __init__(self, calibration_file_path: Optional[str] = None):
-        self.hand_spring_coeff = 1.0
-        self.arm_length = 1.0
+    def __init__(
+        self,
+        calibration_file_path: Optional[str] = None,
+        *,
+        hand_spring_coeff: float = DEFAULT_HAND_SPRING_COEFF,
+        arm_length: float = DEFAULT_HAND_ARM_LENGTH,
+    ):
+        self.hand_spring_coeff = float(hand_spring_coeff)
+        self.arm_length = float(arm_length)
         self._left_xy: torch.Tensor | None = None
         self._right_xy: torch.Tensor | None = None
         if calibration_file_path:
@@ -640,7 +719,7 @@ class HrhGripperApplyForceCalculatorBatch:
         if xy is None or xy.numel() == 0:
             return spring_force
 
-        x = xy[:, 0]
+        x = xy[:, 0].contiguous()
         y = xy[:, 1]
         motor = hand_motor_pos.to(dtype=torch.float64, device=gs.device)
         spring_force64 = spring_force.to(dtype=torch.float64, device=gs.device)
@@ -848,11 +927,13 @@ class HSRBGripperApplyForceActionBatch:
 
         error = current_lpf - ref_force
         ierr = self._force_ierr[env_ids] + error
-        ierr = torch.clamp(
-            ierr,
-            min=-float(self.config.force_ierr_max),
-            max=float(self.config.force_ierr_max),
+        ierr_max = float(self.config.force_ierr_max)
+        upper_ierr = torch.where(
+            ref_force >= 0.0,
+            torch.zeros_like(ref_force),
+            torch.full_like(ref_force, ierr_max),
         )
+        ierr = torch.minimum(torch.clamp(ierr, min=-ierr_max), upper_ierr)
         self._force_ierr[env_ids] = torch.where(
             should_command,
             ierr,
@@ -862,7 +943,7 @@ class HSRBGripperApplyForceActionBatch:
         delta = (
             float(self.config.force_control_pgain) * error
             + float(self.config.force_control_igain) * ierr
-            + float(self.config.force_control_dgain) * (current_lpf - current_force)
+            + float(self.config.force_control_dgain) * (current_force - current_lpf)
         )
         commanded = motor_pos + delta
         maintained = self._maintained_position[env_ids]
@@ -932,11 +1013,21 @@ class HSRBGripperControllerBatch:
         apply_force_config: Optional[HSRBGripperApplyForceConfig] = None,
         calculator: Optional[HrhGripperApplyForceCalculatorBatch] = None,
     ) -> None:
+        cfg = apply_force_config or HSRBGripperApplyForceConfig()
+        if calculator is None:
+            spring_coeff = float(
+                getattr(entity, "_hsr_hand_spring_stiffness", DEFAULT_HAND_SPRING_COEFF)
+            )
+            calculator = HrhGripperApplyForceCalculatorBatch(
+                cfg.force_calib_data_path,
+                hand_spring_coeff=spring_coeff,
+                arm_length=DEFAULT_HAND_ARM_LENGTH,
+            )
         self.hw = HSRBGenesisGripperInterfaceBatch(entity)
         self.apply_force_action = HSRBGripperApplyForceActionBatch(
             self.hw,
             n_envs=int(n_envs),
-            config=apply_force_config,
+            config=cfg,
             calculator=calculator,
         )
 

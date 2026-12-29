@@ -91,8 +91,8 @@
 |---|---|---|
 | `finger_friction_ratio` | `hand_l/r_finger_tip_frame`, `hand_l/r_distal_link` | `couple_gripper_friction=true` の対象物がある場合は連動値を優先 |
 | `arm_joints` | `arm_lift_joint`, `arm_flex_joint`, `arm_roll_joint`, `wrist_flex_joint`, `wrist_roll_joint` | `kp_scale`, `kv_scale`, `damping`, `frictionloss`, `armature`, `force_limit_scale` |
-| `gripper_motor` | `hand_motor_joint` | 同上 |
-| `gripper_springs` | `hand_l/r_spring_proximal_joint` | 同上 |
+| `gripper_motor` | `hand_motor_joint` | 既定 `kp=10.0`、`force_range=±2.0 Nm`（URDF 既定 `100 Nm` を上書き）。`force_limit_scale` は `grasp_physics.yaml` で `[0.2, 1.4]`、`default.yaml` で `[0.3, 1.3]` |
+| `gripper_springs` | `hand_l/r_spring_proximal_joint` | 既定 `kp=100.0 N·m/rad`、`kv=10.0`、`force_range=±7.0 Nm`、目標角 `0 rad` の PD 制御で受動ばねを模擬。把持力推定の既定値は `hand_spring_coeff=100.0`、`arm_length=0.07 m` |
 
 ### 3.3 HSR 移動台車（`physics.mobile_base:`）
 

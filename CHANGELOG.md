@@ -31,6 +31,7 @@ All notable changes to this package will be documented in this file.
 - Steering gains now have one controller-owned source and no longer depend on initialization order.
 
 ### Fixed
+- Activate passive PD hold (target `0 rad`, re-applied across `scene.reset()`) on `hand_l/r_spring_proximal_joint`, sync default force-estimator constants (`hand_spring_coeff=100.0`, `arm_length=0.07 m`) with spring stiffness, fix PID derivative sign and unilateral integral windup clamping with retuned defaults, and align `hand_motor_joint` default torque limit (`±2.0 Nm`) and DR `force_limit_scale` presets (`grasp_physics.yaml`: `[0.2, 1.4]`, `default.yaml`: `[0.3, 1.3]`) (Issue #22).
 - Robot-mounted camera feeds refresh at their configured rates during simulation and video recording.
 - HSR inverse kinematics now uses the arm joint values supplied in `init_qpos` as its initial pose. The IK tutorial sets those values by joint name without changing the base pose.
 

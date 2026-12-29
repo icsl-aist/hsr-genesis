@@ -179,6 +179,7 @@ visual:
 1. **接触摩擦ブレンド則**: Genesis は 2 物体間の摩擦を `max(friction_a, friction_b)` で計算します。HSR 指先摩擦が `1.0` のままだと対象物の低摩擦化が打ち消されるため、`grasp_physics.yaml` / `default.yaml` では `couple_gripper_friction: true` を既定としています。
 2. **重心変更（`set_links_COM`）**: 単一リンク URDF（YCB 等）はロード時に `align=False` の指定が必要です。未指定の場合、`strict_com: false` では警告を出してスキップし、`strict_com: true` では例外を送出します。HSR 本体は `base_link` が `base_footprint` に統合されますが、`base_footprint` への `set_links_COM` はそのまま動作します。
 3. **バッチ物理パラメータ**: per-env で質量・重心・PD ゲイン・減衰等を変えるには `RigidOptions(batch_links_info=True, batch_dofs_info=True, batch_joints_info=True)` を有効にしてください。無効時は警告のうえ全 env 共通値として適用されます（`friction_ratio` は常に per-env 対応）。
+4. **グリッパーのトルク上限とばね関節制御**: `HSRRigidEntity._hsr_apply_default_gains()` は `hand_motor_joint` の `force_range` を URDF の `100 Nm` から `±2.0 Nm` へ上書きし、`hand_l/r_spring_proximal_joint` に `kp=100.0 N·m/rad`・`kv=10.0`・`force_range=±7.0 Nm` を設定したうえで目標角 `0 rad` の PD 制御を維持します（`scene.reset()` で `ctrl_mode` が `FORCE` に戻るため、軌跡ステップおよびグリッパー指令時に自動で再適用されます）。
 
 ---
 

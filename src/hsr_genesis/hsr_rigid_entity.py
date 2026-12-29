@@ -389,8 +389,20 @@ class HSRRigidEntity(RigidEntity):
         self._hsr_default_gains_applied = False
 
         self._hsr_gripper_batch: HSRBGripperControllerBatch | None = None
+        self._hsr_hand_motor_max_torque: float = 2.0
         self._hsr_hand_spring_stiffness: float = 100.0
         self._hsr_hand_spring_max_torque: float = 7.0
+        self._hsr_spring_dofs_idx_local: list[int] = []
+        for sname in ("hand_l_spring_proximal_joint", "hand_r_spring_proximal_joint"):
+            try:
+                dofs = self.get_joint(sname).dofs_idx_local
+                if isinstance(dofs, (list, tuple)):
+                    if dofs:
+                        self._hsr_spring_dofs_idx_local.append(int(dofs[0]))
+                else:
+                    self._hsr_spring_dofs_idx_local.append(int(dofs))
+            except Exception:
+                continue
         self._hsr_arm_lift_kp: float = 10000.0
         self._hsr_arm_lift_kv: float = 450.0
         self._hsr_torso_kp: float = 10000.0
@@ -814,17 +826,29 @@ class HSRRigidEntity(RigidEntity):
                 hand_idx = int(hand_dofs[0]) if hand_dofs else None
             else:
                 hand_idx = int(hand_dofs)
-            if hand_idx is None:
-                self._hsr_default_gains_applied = True
-                return
-            self.set_dofs_kp(
-                torch.tensor([tuned_kp["hand_motor_joint"]], device=gs.device, dtype=gs.tc_float),
-                dofs_idx_local=[hand_idx],
-            )
-            self.set_dofs_kv(
-                torch.tensor([tuned_kv["hand_motor_joint"]], device=gs.device, dtype=gs.tc_float),
-                dofs_idx_local=[hand_idx],
-            )
+            if hand_idx is not None:
+                self.set_dofs_kp(
+                    torch.tensor([tuned_kp["hand_motor_joint"]], device=gs.device, dtype=gs.tc_float),
+                    dofs_idx_local=[hand_idx],
+                )
+                self.set_dofs_kv(
+                    torch.tensor([tuned_kv["hand_motor_joint"]], device=gs.device, dtype=gs.tc_float),
+                    dofs_idx_local=[hand_idx],
+                )
+                # Override the URDF placeholder effort limit (100 Nm) with a realistic
+                # grasping torque cap.  With arm_length = 0.07 m across two fingers,
+                # 2.0 Nm corresponds to ~14.3 N estimated force per finger (covering
+                # standard 1–8 N grasp targets with headroom while allowing DR
+                # force_limit_scale to exercise torque-limited grasp failures).
+                self._hsr_hand_motor_max_torque = 2.0  # Nm
+                motor_limit = torch.tensor(
+                    [self._hsr_hand_motor_max_torque],
+                    device=gs.device,
+                    dtype=gs.tc_float,
+                )
+                self.set_dofs_force_range(
+                    -motor_limit, motor_limit, dofs_idx_local=[hand_idx],
+                )
 
         # Configure the passive spring joints in the gripper.
         #
@@ -844,23 +868,24 @@ class HSRRigidEntity(RigidEntity):
         # can be kept in sync (hand_spring_coeff should equal kp).
         self._hsr_hand_spring_stiffness = 100.0  # N·m/rad, matches real HSR
         self._hsr_hand_spring_max_torque = 7.0   # Nm, from Gazebo plugin
-        spring_joint_names = (
-            "hand_l_spring_proximal_joint",
-            "hand_r_spring_proximal_joint",
-        )
-        spring_dofs: list[int] = []
-        for sname in spring_joint_names:
-            try:
-                sj = self.get_joint(sname)
-            except Exception:
-                continue
-            sdofs = sj.dofs_idx_local
-            if isinstance(sdofs, (list, tuple)):
-                si = int(sdofs[0]) if sdofs else None
-            else:
-                si = int(sdofs)
-            if si is not None:
-                spring_dofs.append(si)
+        if not self._hsr_spring_dofs_idx_local:
+            spring_joint_names = (
+                "hand_l_spring_proximal_joint",
+                "hand_r_spring_proximal_joint",
+            )
+            for sname in spring_joint_names:
+                try:
+                    sj = self.get_joint(sname)
+                except Exception:
+                    continue
+                sdofs = sj.dofs_idx_local
+                if isinstance(sdofs, (list, tuple)):
+                    si = int(sdofs[0]) if sdofs else None
+                else:
+                    si = int(sdofs)
+                if si is not None:
+                    self._hsr_spring_dofs_idx_local.append(si)
+        spring_dofs = list(self._hsr_spring_dofs_idx_local)
         if spring_dofs:
             spring_kp = torch.full(
                 (len(spring_dofs),), self._hsr_hand_spring_stiffness,
@@ -886,6 +911,7 @@ class HSRRigidEntity(RigidEntity):
             self.set_dofs_force_range(
                 spring_lower, spring_upper, dofs_idx_local=spring_dofs,
             )
+            self._hsr_apply_spring_hold()
 
         torso_idx = self._ensure_torso_dof_idx()
         if torso_idx is not None:
@@ -1000,6 +1026,45 @@ class HSRRigidEntity(RigidEntity):
                 envs_idx=[0],
             )
         self._hsr_arm_hold_applied = True
+
+    def _hsr_apply_spring_hold(self, envs_idx=None) -> None:
+        """Command target position 0 on the passive gripper spring joints.
+
+        Genesis resets ``dofs.ctrl_mode`` to ``CTRL_MODE.FORCE`` on
+        ``scene.reset()``, so this helper is intentionally stateless and safe
+        to invoke repeatedly (from default gain setup, trajectory steps, and
+        gripper commands).
+        """
+        if not self._hsr_spring_dofs_idx_local:
+            return
+        if self._scene is None or self._scene.sim is None:
+            return
+        n_spring = len(self._hsr_spring_dofs_idx_local)
+        solver_n_envs = self._solver_n_envs()
+        if solver_n_envs == 0:
+            zeros = torch.zeros((n_spring,), device=gs.device, dtype=gs.tc_float)
+            self.control_dofs_position(
+                zeros, dofs_idx_local=self._hsr_spring_dofs_idx_local,
+            )
+            return
+        if envs_idx is None:
+            zeros = torch.zeros(
+                (solver_n_envs, n_spring), device=gs.device, dtype=gs.tc_float,
+            )
+            self.control_dofs_position(
+                zeros, dofs_idx_local=self._hsr_spring_dofs_idx_local,
+            )
+        else:
+            eidx = self._scene._sanitize_envs_idx(envs_idx)
+            n_sel = len(eidx)
+            if n_sel == 0:
+                return
+            zeros = torch.zeros(
+                (n_sel, n_spring), device=gs.device, dtype=gs.tc_float,
+            )
+            self.control_dofs_position(
+                zeros, dofs_idx_local=self._hsr_spring_dofs_idx_local, envs_idx=eidx,
+            )
 
     def _ensure_base_traj_state(self, n_envs: int) -> None:
         n_envs = int(n_envs)
@@ -1323,6 +1388,7 @@ class HSRRigidEntity(RigidEntity):
         if envs_idx_arr.numel() == 0:
             return {"active": torch.zeros((0,), device=gs.device, dtype=torch.bool)}
 
+        self._hsr_apply_spring_hold(envs_idx=envs_idx_arr)
         self._ensure_base_traj_state(int(envs_idx_arr.max().item() + 1))
         assert self._hsr_base_traj_ctrls is not None
         assert self._hsr_base_traj_time is not None
@@ -1694,6 +1760,7 @@ class HSRRigidEntity(RigidEntity):
                 "arm": torch.zeros((0, len(self._hsr_arm_dofs_idx_local)), device=gs.device, dtype=gs.tc_float),
             }
 
+        self._hsr_apply_spring_hold(envs_idx=envs_idx_arr)
         self._ensure_whole_body_state(int(envs_idx_arr.max().item() + 1))
         assert self._hsr_arm_traj_states is not None
         assert self._hsr_whole_body_time is not None
