@@ -12,6 +12,7 @@ from .config import (
     GraspRobotPhysicsDRConfig,
     JointGroupDRConfig,
     LightingDRConfig,
+    MotionBlurDRConfig,
     PhysicsDRConfig,
     PointLightDRConfig,
     RangeSpec,
@@ -29,6 +30,7 @@ from .visual_batch_renderer import (
     make_batch_vis_lights,
     prepare_batch_renderer,
 )
+from .visual_raytracer import RaytracerVisualRandomizer
 from .visual_rasterizer import RasterizerVisualRandomizer
 
 __all__ = [
@@ -37,6 +39,8 @@ __all__ = [
     "DirectionalLightDRConfig",
     "PointLightDRConfig",
     "LightingDRConfig",
+    "MotionBlurDRConfig",
+    "RaytracerVisualRandomizer",
     "TexturePoolConfig",
     "EntityAppearanceDRConfig",
     "VisualDRConfig",

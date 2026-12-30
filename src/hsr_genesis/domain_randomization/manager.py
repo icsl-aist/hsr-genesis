@@ -19,6 +19,7 @@ from .visual_batch_renderer import (
     make_batch_vis_lights,
     prepare_batch_renderer,
 )
+from .visual_raytracer import RaytracerVisualRandomizer
 from .visual_rasterizer import RasterizerVisualRandomizer, unwrap_camera_sensor
 
 
@@ -49,7 +50,7 @@ class DomainRandomizer:
     ) -> BatchRendererPoolHandle:
         """Return a context manager to install before ``scene.build()`` when using BatchRenderer."""
         cfg = _load_config(config)
-        if not cfg.visual.enabled or cfg.visual.backend == "rasterizer":
+        if not cfg.visual.enabled or cfg.visual.backend in ("rasterizer", "raytracer"):
             return BatchRendererPoolHandle(noop=True)
         lib = texture_library or TextureLibrary(
             cfg.visual.textures, seed=cfg.seed, base_dir=cfg.config_dir
@@ -89,6 +90,7 @@ class DomainRandomizer:
             base_dir=self.config.config_dir,
         )
 
+        self.visual_raytracer: RaytracerVisualRandomizer | None = None
         self.visual_rasterizer: RasterizerVisualRandomizer | None = None
         self.visual_batch_renderer: BatchRendererVisualRandomizer | None = None
         self.physics: PhysicsRandomizer | None = None
@@ -96,12 +98,24 @@ class DomainRandomizer:
         if self.config.visual.enabled:
             cam_types = {unwrap_camera_sensor(c).__class__.__name__ for c in self.cameras}
             backend = self.config.visual.backend
+            want_ray = backend == "raytracer" or (
+                backend == "auto" and (
+                    "RaytracerCameraSensor" in cam_types
+                    or (getattr(getattr(scene, "visualizer", None), "raytracer", None) is not None
+                        and not cam_types.intersection({"RasterizerCameraSensor", "BatchRendererCameraSensor"}))
+                )
+            )
+            if want_ray:
+                self.visual_raytracer = RaytracerVisualRandomizer(
+                    scene=scene, entities=self.entities, cameras=self.cameras,
+                    config=self.config.visual, texture_library=self.texture_library,
+                )
             want_rast = backend == "rasterizer" or (
                 backend == "auto"
                 and (
                     "RasterizerCameraSensor" in cam_types
                     or (
-                        "BatchRendererCameraSensor" not in cam_types
+                        not want_ray and "BatchRendererCameraSensor" not in cam_types
                         and getattr(getattr(scene, "visualizer", None), "context", None) is not None
                     )
                 )
@@ -150,6 +164,8 @@ class DomainRandomizer:
         snapshot: dict[str, Any] = {}
         if visual and self.config.visual.enabled:
             vis_out: dict[str, Any] = {}
+            if self.visual_raytracer is not None:
+                vis_out["raytracer"] = self.visual_raytracer.randomize(self._rng)
             if self.visual_rasterizer is not None:
                 vis_out["rasterizer"] = self.visual_rasterizer.randomize(self._rng)
             if self.visual_batch_renderer is not None:
@@ -166,6 +182,8 @@ class DomainRandomizer:
 
     def on_reset(self, *, envs_idx: Any = None) -> dict[str, Any]:
         """Apply DR blocks whose trigger fires on episode reset."""
+        if self.visual_raytracer is not None:
+            self.visual_raytracer.clear_history()
         vis_fire = self.config.visual.enabled and self.config.visual.trigger.should_trigger(
             "reset", 0, self._rng
         )
@@ -186,6 +204,8 @@ class DomainRandomizer:
 
     def restore_nominal(self, *, envs_idx: Any = None) -> None:
         """Restore both visual and physics parameters to nominal build-time values."""
+        if self.visual_raytracer is not None:
+            self.visual_raytracer.restore_nominal()
         if self.visual_rasterizer is not None:
             self.visual_rasterizer.restore_nominal()
         if self.visual_batch_renderer is not None:

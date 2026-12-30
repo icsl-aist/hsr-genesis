@@ -1,0 +1,137 @@
+--- a/src/apps/py_interface.cpp
++++ b/src/apps/py_interface.cpp
+@@ -70,6 +70,12 @@
+     py::class_<PyMatrix, PyTransform>(m, "MatrixTransform")
+         .def(py::init<const PyDoubleArr&>(),
+             py::arg("matrix"))
++        .def("set_motion", [](PyMatrix &pose, const PyDoubleArr &previous, double end, double interval) {
++            if (previous.size() != 16 || interval <= 0.) throw py::value_error("Invalid motion transform");
++            pose.node()->add_property("previous", pyarray_to_vector<double>(previous));
++            pose.node()->add_property("end_time", end);
++            pose.node()->add_property("interval", interval);
++        })
+         .def("update", &PyMatrix::update,
+             py::arg("matrix"));
+     py::class_<PySRT, PyTransform>(m, "SRTTransform")
+@@ -242,7 +248,12 @@
+             py::arg("radius") = 1.0f);
+
+     // Camera
+-    py::class_<PyCamera>(m, "Camera");
++    py::class_<PyCamera>(m, "Camera")
++        .def("set_shutter", [](PyCamera &camera, double duration, uint samples) {
++            if (camera.camera || !(duration > 0.) || !samples) throw py::value_error("Invalid shutter setup");
++            camera.node()->add_property("shutter_span", luisa::vector<double>{-duration, 0.});
++            camera.node()->add_property("shutter_samples", double(samples));
++        });
+     py::class_<PyPinhole, PyCamera>(m, "PinholeCamera")
+         .def(py::init<std::string_view,
+             PyTransform*, PyFilm *, PyFilter*, uint, float>(),
+@@ -340,6 +351,12 @@
+         py::arg("device_index") = 0u,
+         py::arg("log_level") = LogLevel::WARNING
+     );
++    m.def("release_scene", [](PyScene *scene) {
++        std::scoped_lock lock{mutex};
++        if (scenes.empty() || scene != &scenes.back()) throw py::value_error("Expected the latest Luisa scene");
++        stream_ptr->synchronize();
++        scenes.pop_back();
++    });
+     m.def("create_scene", &create_scene, py::return_value_policy::reference);
+     m.def("destroy", &destroy);
+ }
+\ No newline at end of file
+--- a/src/base/geometry.cpp
++++ b/src/base/geometry.cpp
+@@ -83,6 +83,9 @@
+     global_thread_pool().synchronize();
+     command_buffer << compute::synchronize();
+     _accel = _pipeline.device().create_accel({});    // TODO: AccelOption
++    // Acceleration structure instance IDs and transform nodes belong to this update.
++    _dynamic_transforms.clear();
++    _transform_tree = TransformTree{};
+     _instances_geometry.clear();
+     _instances_property.clear();
+     _light_instances.clear();
+--- a/src/transforms/matrix.cpp
++++ b/src/transforms/matrix.cpp
+@@ -4,6 +4,7 @@
+
+ #include <base/transform.h>
+ #include <base/shape.h>
++#include <util/xform.h>
+
+ namespace luisa::render {
+
+@@ -11,6 +12,19 @@
+
+ private:
+     float4x4 _matrix;
++    DecomposedTransform _previous{}, _current{};
++    float _end{}, _interval{};
++
++    void _read(const SceneNodeDesc *desc) noexcept {
++        _interval = desc->property_float_or_default("interval", 0.f);
++        if (_interval > 0.f) {
++            _end = desc->property_float_or_default("end_time", 0.f);
++            _build_matrix(desc->property_float_list("previous"));
++            _previous = decompose(_matrix);
++        }
++        _build_matrix(desc->property_float_list_or_default("m"));
++        if (_interval > 0.f) _current = decompose(_matrix);
++    }
+
+ private:
+     void _build_matrix(luisa::vector<float> m) noexcept {
+@@ -37,21 +51,27 @@
+ public:
+     MatrixTransform(Scene *scene, const SceneNodeDesc *desc) noexcept:
+         Transform{scene, desc}, _matrix{make_float4x4(1.0f)} {
+-        _build_matrix(desc->property_float_list_or_default("m"));
++        _read(desc);
+     }
+
+     void update(Scene *scene, const SceneNodeDesc *desc) noexcept override {
+-        _build_matrix(desc->property_float_list_or_default("m"));
++        _read(desc);
+         set_updated(true);
+     }
+     [[nodiscard]] luisa::string info() const noexcept override {
+         return luisa::format("{} matrix=[{}]", Transform::info(), _matrix);
+     }
+     [[nodiscard]] luisa::string_view impl_type() const noexcept override { return LUISA_RENDER_PLUGIN_NAME; }
+-    [[nodiscard]] float4x4 matrix(float) const noexcept override { return _matrix; }
+-    [[nodiscard]] bool is_static() const noexcept override { return true; }
++    [[nodiscard]] float4x4 matrix(float time) const noexcept override {
++        if (is_static() || time >= _end) return _matrix;
++        auto t = std::clamp(1.f + (time - _end) / _interval, 0.f, 1.f);
++        return translation(lerp(_previous.translation, _current.translation, t)) *
++               rotation(slerp(_previous.quaternion, _current.quaternion, t)) *
++               scaling(lerp(_previous.scaling, _current.scaling, t));
++    }
++    [[nodiscard]] bool is_static() const noexcept override { return _interval <= 0.f; }
+     [[nodiscard]] bool is_identity() const noexcept override {
+-        return all(_matrix[0] == make_float4(1.0f, 0.0f, 0.0f, 0.0f)) &&
++        return is_static() && all(_matrix[0] == make_float4(1.0f, 0.0f, 0.0f, 0.0f)) &&
+                all(_matrix[1] == make_float4(0.0f, 1.0f, 0.0f, 0.0f)) &&
+                all(_matrix[2] == make_float4(0.0f, 0.0f, 1.0f, 0.0f)) &&
+                all(_matrix[3] == make_float4(0.0f, 0.0f, 0.0f, 1.0f));
+--- a/src/base/camera.cpp
++++ b/src/base/camera.cpp
+@@ -156,6 +156,7 @@
+ float Camera::shutter_weight(float time) const noexcept {
+     if (time < _shutter_span.x || time > _shutter_span.y) { return 0.0f; }
+     if (_shutter_span.x == _shutter_span.y) { return 1.0f; }
++    if (time == _shutter_span.y) return _shutter_points.back().weight;
+     auto ub = std::upper_bound(
+         _shutter_points.cbegin(), _shutter_points.cend(), time,
+         [](auto lhs, auto rhs) noexcept { return lhs < rhs.time; });
+@@ -180,7 +181,7 @@
+         auto ts = static_cast<float>(bucket) * inv_n * duration;
+         auto te = static_cast<float>(bucket + 1u) * inv_n * duration;
+         auto a = dist(random);
+-        auto t = std::lerp(ts, te, a);
++        auto t = _shutter_span.x + std::lerp(ts, te, a);
+         auto w = shutter_weight(t);
+         buckets[bucket].point = ShutterPoint{t, w};
+     }

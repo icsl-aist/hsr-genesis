@@ -1,0 +1,26 @@
+# Genesis RayTracer + LuisaRender with patches/luisarender-shutter.patch
+seed: 42
+physics:
+  enabled: false
+visual:
+  backend: raytracer
+  trigger:
+    mode: on_reset
+  lighting:
+    directional:
+      azimuth_deg: [0, 360]
+      elevation_deg: [35, 85]
+      intensity: [6, 15]
+  objects:
+    - target: target_object
+      texture_probability: 0.65
+      uv_scale: 4
+  environment:
+    - target: floor
+      texture_probability: 1
+      texture_patterns: [wood, checkerboard, tile]
+      uv_scale: 1
+  motion_blur:
+    enabled: true
+    shutter_steps: [0.2, 1.0]
+    samples: 24
