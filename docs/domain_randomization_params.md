@@ -29,43 +29,47 @@
 ---
 
 ## 2. 視覚ドメインランダマイゼーション（`visual:`）
+RayTracer では既存の発光体の位置を方向角または XYZ で指定します。光源の割り当てとネイティブシャッターのビルド手順は[ガイド 3.1.1 節](domain_randomization.md)を参照してください。
 
 | YAML キー | 単位 | 既定範囲（コード既定） | 対応バックエンド | 備考・制約 |
 |---|---|---|---|---|
-| `visual.enabled` | bool | `true` | 両対応 | 視覚 DR 全体の有効・無効 |
-| `visual.backend` | enum | `auto` | 両対応 | `auto` / `rasterizer` / `batch_renderer` |
-| `visual.lighting.enabled` | bool | `true` | 両対応 | 照明 DR の有効・無効 |
-| `visual.lighting.directional.enabled` | bool | `true` | 両対応 | 平行光源（slot 0） |
-| `visual.lighting.directional.azimuth_deg` | deg | `[0.0, 360.0]` | 両対応 | 光源方位角 |
-| `visual.lighting.directional.elevation_deg` | deg | `[25.0, 85.0]` | 両対応 | 光源仰角（下向き放射） |
-| `visual.lighting.directional.intensity` | — | `[1.0, 5.0]` | 両対応 | 平行光源強度 |
-| `visual.lighting.directional.color_rgb` | `[0,1]^3` | `[[0.75,1], [0.75,1], [0.75,1]]` | 両対応 | 平行光源色 |
-| `visual.lighting.point.enabled` | bool | `false` | 両対応 | 点光源（BatchRenderer は `vis_lights(cfg)` 必須） |
-| `visual.lighting.point.pos_x` | m | `[-1.5, 1.5]` | Rasterizer のみ | `gs-madrona 0.0.10` BatchRenderer では `pos` 変化無効（`color`/`intensity` のみ有効） |
-| `visual.lighting.point.pos_y` | m | `[-1.5, 1.5]` | Rasterizer のみ | 同上 |
-| `visual.lighting.point.pos_z` | m | `[0.8, 2.5]` | Rasterizer のみ | 同上 |
-| `visual.lighting.point.intensity` | — | `[0.0, 2.5]` | 両対応 | 点光源強度 |
-| `visual.lighting.point.color_rgb` | `[0,1]^3` | `[[0.6,1], [0.6,1], [0.6,1]]` | 両対応 | 点光源色 |
+| `visual.enabled` | bool | `true` | 全方式 | 視覚 DR 全体の有効・無効 |
+| `visual.backend` | enum | `auto` | 全方式 | `auto` / `rasterizer` / `batch_renderer` / `raytracer` |
+| `visual.motion_blur.enabled` | bool | `false` | RayTracer | ネイティブシャッターを有効化。追加ビルドが必要 |
+| `visual.motion_blur.shutter_steps` | RangeSpec | `[0.2, 1.0]` | RayTracer | 露光時間をシミュレーションステップ単位で抽選。0 で無効 |
+| `visual.motion_blur.samples` | int | `8` | RayTracer | 時間方向のサンプル数。2 以上、カメラの spp が上限 |
+| `visual.lighting.enabled` | bool | `true` | 全方式 | 照明 DR の有効・無効 |
+| `visual.lighting.directional.enabled` | bool | `true` | 全方式 | 平行光源（slot 0） |
+| `visual.lighting.directional.azimuth_deg` | deg | `[0.0, 360.0]` | 全方式 | 光源方位角 |
+| `visual.lighting.directional.elevation_deg` | deg | `[25.0, 85.0]` | 全方式 | 光源仰角（下向き放射） |
+| `visual.lighting.directional.intensity` | — | `[1.0, 5.0]` | 全方式 | 平行光源強度 |
+| `visual.lighting.directional.color_rgb` | `[0,1]^3` | `[[0.75,1], [0.75,1], [0.75,1]]` | 全方式 | 平行光源色 |
+| `visual.lighting.point.enabled` | bool | `false` | 全方式 | 点光源（BatchRenderer は `vis_lights(cfg)` 必須） |
+| `visual.lighting.point.pos_x` | m | `[-1.5, 1.5]` | Rasterizer・RayTracer | `gs-madrona 0.0.10` BatchRenderer では `pos` 変化無効（`color`/`intensity` のみ有効） |
+| `visual.lighting.point.pos_y` | m | `[-1.5, 1.5]` | Rasterizer・RayTracer | 同上 |
+| `visual.lighting.point.pos_z` | m | `[0.8, 2.5]` | Rasterizer・RayTracer | 同上 |
+| `visual.lighting.point.intensity` | — | `[0.0, 2.5]` | 全方式 | 点光源強度 |
+| `visual.lighting.point.color_rgb` | `[0,1]^3` | `[[0.6,1], [0.6,1], [0.6,1]]` | 全方式 | 点光源色 |
 | `visual.lighting.ambient_rgb` | `[0,1]^3` | `[[0.08,0.35], ...]` | Rasterizer のみ | BatchRenderer では非対応 |
 | `visual.lighting.background_rgb` | `[0,1]^3` | `[[0.04,0.85], ...]` | Rasterizer のみ | BatchRenderer は空背景黒固定 |
-| `visual.textures.resolution` | px | `256` | 両対応 | `>= 8`（正方 RGBA uint8） |
-| `visual.textures.procedural_patterns` | list | 全 9 種 | 両対応 | `checkerboard`, `wood`, `stripes`, `tile`, `marble`, `noise`, `fabric`, `brushed_metal`, `concrete` |
-| `visual.textures.variants_per_pattern` | int | `2` | 両対応 | パターンあたりの生成枚数 |
-| `visual.textures.external_dirs` | list | `[]` | 両対応 | 外部 CC0 画像フォルダ（`.png/.jpg/.jpeg/.bmp/.webp`） |
+| `visual.textures.resolution` | px | `256` | 全方式 | `>= 8`（正方 RGBA uint8） |
+| `visual.textures.procedural_patterns` | list | 全 9 種 | 全方式 | `checkerboard`, `wood`, `stripes`, `tile`, `marble`, `noise`, `fabric`, `brushed_metal`, `concrete` |
+| `visual.textures.variants_per_pattern` | int | `2` | 全方式 | パターンあたりの生成枚数 |
+| `visual.textures.external_dirs` | list | `[]` | 全方式 | 外部 CC0 画像フォルダ（`.png/.jpg/.jpeg/.bmp/.webp`） |
 | `visual.textures.solid_color_pool_size` | int | `16` | BatchRenderer | 事前登録ソリッドカラープール数 |
 
 ### エンティティ外観ルール（`visual.objects[]` / `visual.environment[]`）
 
 | YAML キー | 単位 | 既定範囲 | 対応バックエンド | 備考・制約 |
 |---|---|---|---|---|
-| `target` | glob | （必須） | 両対応 | エンティティ名（`fnmatch` パターン、例: `wrc_container_*`, `*wall*`） |
-| `enabled` | bool | `true` | 両対応 | ルールの有効・無効 |
-| `color_rgb` | `[0,1]^3` | `[[0.15,1], ...]` | 両対応 | BatchRenderer はプール内の最近傍色へ割当 |
-| `roughness` | `[0.04,1]` | `[0.1, 0.95]` | Rasterizer のみ | BatchRenderer では非対応 |
-| `metallic` | `[0,1]` | `[0.0, 0.8]` | Rasterizer のみ | BatchRenderer では非対応 |
-| `texture_probability` | `[0,1]` | `0.7` | 両対応 | テクスチャ適用確率（残りは単色） |
-| `texture_patterns` | list | `[]` | 両対応 | 空リストは全テクスチャ（外部含む）を対象 |
-| `uv_scale` | — | `1.0` | Rasterizer | UV 欠損メッシュ補完時のタイル倍率 |
+| `target` | glob | （必須） | 全方式 | エンティティ名（`fnmatch` パターン、例: `wrc_container_*`, `*wall*`） |
+| `enabled` | bool | `true` | 全方式 | ルールの有効・無効 |
+| `color_rgb` | `[0,1]^3` | `[[0.15,1], ...]` | 全方式 | BatchRenderer はプール内の最近傍色へ割当 |
+| `roughness` | `[0.04,1]` | `[0.1, 0.95]` | Rasterizer・RayTracer | BatchRenderer では非対応 |
+| `metallic` | `[0,1]` | `[0.0, 0.8]` | Rasterizer・RayTracer | BatchRenderer では非対応 |
+| `texture_probability` | `[0,1]` | `0.7` | 全方式 | テクスチャ適用確率（残りは単色） |
+| `texture_patterns` | list | `[]` | 全方式 | 空リストは全テクスチャ（外部含む）を対象 |
+| `uv_scale` | — | `1.0` | Rasterizer・RayTracer | UV 補完時のタイル倍率。RayTracer では既存 UV にも適用 |
 
 ---
 

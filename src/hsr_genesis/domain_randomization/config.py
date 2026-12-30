@@ -15,7 +15,7 @@ import yaml
 
 DistributionType = Literal["uniform", "log_uniform", "normal", "choice", "constant"]
 TriggerMode = Literal["on_reset", "every_n_steps", "manual"]
-VisualBackend = Literal["auto", "rasterizer", "batch_renderer"]
+VisualBackend = Literal["auto", "rasterizer", "batch_renderer", "raytracer"]
 
 DEFAULT_PROCEDURAL_PATTERNS: tuple[str, ...] = (
     "checkerboard",
@@ -563,6 +563,34 @@ class EntityAppearanceDRConfig:
 
 
 @dataclass(frozen=True)
+class MotionBlurDRConfig:
+    """Native shutter duration in simulation steps and temporal samples per exposure."""
+
+    enabled: bool = False
+    shutter_steps: RangeSpec = field(default_factory=lambda: RangeSpec.uniform(0.2, 1.0))
+    samples: int = 8
+
+    def __post_init__(self) -> None:
+        if type(self.samples) is not int or self.samples < 2:
+            raise ValueError("motion_blur.samples must be an integer >= 2")
+
+    @classmethod
+    def from_raw(cls, raw: Any) -> "MotionBlurDRConfig":
+        if raw is None:
+            return cls()
+        if isinstance(raw, cls):
+            return raw
+        return cls(
+            enabled=bool(raw.get("enabled", False)),
+            shutter_steps=RangeSpec.from_raw(raw.get("shutter_steps", [0.2, 1.0])),
+            samples=raw.get("samples", 8),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"enabled": self.enabled, "shutter_steps": self.shutter_steps.to_dict(), "samples": self.samples}
+
+
+@dataclass(frozen=True)
 class VisualDRConfig:
     enabled: bool = True
     trigger: TriggerConfig = field(default_factory=TriggerConfig)
@@ -571,10 +599,11 @@ class VisualDRConfig:
     textures: TexturePoolConfig = field(default_factory=TexturePoolConfig)
     objects: tuple[EntityAppearanceDRConfig, ...] = ()
     environment: tuple[EntityAppearanceDRConfig, ...] = ()
+    motion_blur: MotionBlurDRConfig = field(default_factory=MotionBlurDRConfig)
 
     def __post_init__(self) -> None:
         backend = str(self.backend).lower().strip()
-        if backend not in ("auto", "rasterizer", "batch_renderer"):
+        if backend not in ("auto", "rasterizer", "batch_renderer", "raytracer"):
             raise ValueError(f"Unsupported visual backend: {self.backend!r}")
         object.__setattr__(self, "backend", backend)
         object.__setattr__(self, "objects", tuple(self.objects))
@@ -591,6 +620,7 @@ class VisualDRConfig:
             enabled=bool(d.get("enabled", True)),
             trigger=TriggerConfig.from_raw(d.get("trigger")),
             backend=d.get("backend", "auto"),
+            motion_blur=MotionBlurDRConfig.from_raw(d.get("motion_blur")),
             lighting=LightingDRConfig.from_raw(d.get("lighting")),
             textures=TexturePoolConfig.from_raw(d.get("textures")),
             objects=tuple(EntityAppearanceDRConfig.from_raw(x) for x in d.get("objects", ())),
@@ -603,6 +633,7 @@ class VisualDRConfig:
             "trigger": self.trigger.to_dict(),
             "backend": self.backend,
             "lighting": self.lighting.to_dict(),
+            "motion_blur": self.motion_blur.to_dict(),
             "textures": self.textures.to_dict(),
             "objects": [o.to_dict() for o in self.objects],
             "environment": [e.to_dict() for e in self.environment],

@@ -14,6 +14,7 @@ Genesis 1.4.5 上で動作する Toyota Human Support Robot（HSR）のシミュ
 - **シームレス テクスチャライブラリ** (`textures.py`): BSD-3-Clause 準拠の Pure NumPy プロシージャル生成（9 種：木目・タイル・チェッカー・ストライプ・大理石・ノイズ・布・ブラシ金属・コンクリート）に加え、任意の外部 CC0 画像ディレクトリ読込に対応。
 - **視覚 DR エンジン**
   - **OpenGL Rasterizer** (`visual_rasterizer.py`): シーン再構築なしで照明（方向/位置/色/強度）、環境光、背景色、各物体の PBR 材質（色・roughness・metallic）・テクスチャを動的にランダム化。UV 欠損プリミティブ（`gs.morphs.Box` 等）にはシームレスな box-projected UV を自動補完。
+  - **RayTracer / LuisaRender** (`visual_raytracer.py`): 光源・材質とネイティブのシャッター露光をランダム化。導入方法は 3.1.1 節を参照。
   - **BatchRenderer / gs-madrona** (`visual_batch_renderer.py`): `use_rasterizer=True`（Genesis 既定）上で、事前登録マテリアル／テクスチャプール（`geom_mat_ids`）と per-env 照明を高速並列ランダム化。RTX 5060 Ti 実測で 4 env 再初期化 `0.67 ms`、描画 `4.12 ms`（640×480、10 回連続 VRAM 増分 0.0 MB）。
 - **物理 DR エンジン** (`physics.py`): `RigidOptions(batch_links_info=True, batch_dofs_info=True, batch_joints_info=True)` による GPU 並列 per-env ランダム化に対応。把持対象物（質量・重心・摩擦比・初期姿勢摂動）、指先・駆動輪・床面摩擦比、台車積載質量／重心、アーム・グリッパー・台車関節の PD ゲイン・減衰・摩擦損失・アーマチュア・トルク制限を統合制御。
 - **統合マネージャ** (`manager.py`): `DomainRandomizer` が視覚・物理 DR を YAML 設定から一括管理。汎用テスト/RL アリーナと WRS2020 Gazebo アリーナ (`spawn_sdf_world`) の両方に適用可能。
@@ -68,6 +69,46 @@ PYTHONPATH=src .venv/bin/python examples/domain_randomization/generate_visual_da
 ```
 
 各出力ディレクトリに `head_grid.png`、`hand_grid.png`、および画素 L1 多様性指標・レイテンシ・適用パラメータを記録した `metadata.json` が保存されます。個別フレームも保存する場合は `--save-frames` を付けてください。
+
+### 3.1.1 RayTracer の光・材質・モーションブラー
+
+`gs.Scene(renderer=gs.renderers.RayTracer(...))` を使い、ビルド後に通常の
+`DomainRandomizer` にカメラとエンティティ名を渡します。
+[実行例](../examples/domain_randomization/raytracer_motion_blur.py)と
+[設定例](../configs/domain_randomization/raytracer.yaml)では箱の移動、停止、カメラの移動、
+再抽選、復元を比較できます。Madrona の RT モードとは別のバックエンドです。
+
+```bash
+PYTHONPATH=src:.venv/luisa-shutter/bin .venv/bin/python \
+  examples/domain_randomization/raytracer_motion_blur.py --output-dir /tmp/hsr_raytracer
+```
+
+**必要なビルド**　光・色柄だけなら通常版 LuisaRenderPy で
+`visual.motion_blur.enabled: false` を指定できます。ネイティブブラーには
+[追加パッチ](../patches/luisarender-shutter.patch)が必要です。Genesis 1.4.5 用の
+`Alif-01/LuisaRender` の下記リビジョンで検証しています。
+CUDA、OptiX、CMake、C++20 コンパイラ等を同リポジトリの BUILD.md に従って準備してください。
+以下は新規ビルドの例です。Python 拡張と描画プラグインを同じビルドから読み込んでください。
+
+```bash
+.venv/bin/pip install pybind11
+git clone https://github.com/Alif-01/LuisaRender.git .venv/LuisaRender
+git -C .venv/LuisaRender checkout ac034080af1f537f4243bfa4914dd27adbca3589
+git -C .venv/LuisaRender submodule update --init --recursive
+git -C .venv/LuisaRender apply "$PWD/patches/luisarender-shutter.patch"
+cmake -S .venv/LuisaRender -B .venv/luisa-shutter -DCMAKE_BUILD_TYPE=Release \
+  -DLUISA_COMPUTE_ENABLE_CUDA=ON -DPYBIND11_FINDPYTHON=ON \
+  -DPython_EXECUTABLE="$PWD/.venv/bin/python" -Dpybind11_DIR="$(.venv/bin/python -m pybind11 --cmakedir)"
+cmake --build .venv/luisa-shutter --target LuisaRenderPy -j 4
+```
+
+**適用範囲とコスト**
+
+- シーン全体で照明・材質・シャッター設定を共有します。抽選時に LuisaRender の描画シーンを再構築するため、通常は `on_reset` を使います。物理状態は維持します。未パッチ版では Luisa のグローバルコンテキストも再初期化するため、同時に使う RayTracer シーンは一つにしてください。
+- `lighting.directional` は既存の発光体を原点の周囲に移動します。`point` のみ有効なら全光源で XYZ を抽選し、両方有効なら先頭が directional、2 個目以降が point です。光源の個数と形状は維持します。環境光・背景色は変更しません。
+- `objects` と `environment` は剛体・キネマティック物体の拡散色、柄、粗さ、対応材質の金属度を変更します。UV がなければボックス投影を使います。
+- シャッターは現在時刻までの区間をサンプルします。直近 2 時点のカメラと剛体の位置・回転を補間し、各時刻の光線を LuisaRender 内で積算します。過去の姿勢がない初回は静止扱いです。前回の姿勢より古い区間は前回の姿勢に固定します。粒子・変形メッシュ、深度・セグメンテーションはブラー対象外です。
+- `dr.on_reset()` を各エピソードの先頭で呼んで履歴を消してください。抽選値は `dr.last_state["visual"]["raytracer"]` で確認できます。シードは DR パラメータを制御します。シャッター区間内のサンプル時刻は LuisaRender 内の乱数で決まります。
 
 ### 3.2 物体把持の物理 DR 検証
 
